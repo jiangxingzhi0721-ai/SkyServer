@@ -54,9 +54,10 @@ def inject_radio(activity, oauth):
         block = activity[start:end]
         call = f'invoke-super {{p0}}, Lcom/tgc/sky/TGCNativeActivity;->{method}'
         hook = f'invoke-static {{p0}}, {RADIO}->{event.lower()}(Landroid/app/Activity;)V'
+        cinema_hook = f'invoke-static {{p0}}, Lcom/tgc/sky/ui/Cinema;->{event.lower()}(Landroid/app/Activity;)V'  # sky-enhance cinema
         if block.count(call) != 1 or hook in block:
             raise ValueError(f'unexpected run-3 {method}')
-        pair = [call, hook] if event == 'Resume' else [hook, call]
+        pair = [call, hook, cinema_hook] if event == 'Resume' else [cinema_hook, hook, call]  # sky-enhance cinema
         if event == 'Resume':
             pair.insert(0, 'invoke-static {}, Lcom/tgc/sky/ui/RoomHttp;->start()V')
         activity = activity[:start] + block.replace(call, '\n    '.join(pair)) + activity[end:]
@@ -67,9 +68,10 @@ def inject_radio(activity, oauth):
     block = oauth[start:end]
     anchor = 'iget-object v0, p0, Lcom/tgc/sky/accounts/OAuth;->m_activity:Lcom/tgc/sky/GameActivity;'
     hook = f'invoke-static {{p3}}, {RADIO}->login(Ljava/lang/String;)V'
+    cinema_login = f'invoke-static {{p3}}, Lcom/tgc/sky/ui/Cinema;->login(Ljava/lang/String;)V'  # sky-enhance cinema
     if block.count(anchor) != 1 or hook in block or 'Lcom/tgc/sky/accounts/OAuth$4;-><init>' not in block:
         raise ValueError('unexpected run-3 OAuth.OnAccountSuccess')
-    oauth = oauth[:start] + block.replace(anchor, hook + '\n    ' + anchor) + oauth[end:]
+    oauth = oauth[:start] + block.replace(anchor, hook + '\n    ' + cinema_login + '\n    ' + anchor) + oauth[end:]  # sky-enhance cinema
     return activity, oauth
 
 
@@ -82,11 +84,12 @@ def payload_files(decoded):
         # implementations. Keep the implementations, not the annotation library.
         if f.parent == annotations:
             continue
-        if f.parent != ui or not f.name.startswith(('ChatCommands', 'NetHealth', 'Teleport', 'Radio', 'RoomHttp')):
+        if f.parent != ui or not f.name.startswith(('ChatCommands', 'NetHealth', 'Teleport', 'Radio', 'RoomHttp', 'Cinema')):  # sky-enhance cinema
             raise ValueError(f'unexpected D8 output: {f}')
         files.append(f)
     required = {'ChatCommands.smali', 'NetHealth.smali', 'TeleportPicker.smali', 'TeleportMaps.smali',
-                'Radio.smali', 'RadioIO.smali', 'RadioLyrics.smali', 'RoomHttp.smali'}
+                'Radio.smali', 'RadioIO.smali', 'RadioLyrics.smali', 'RoomHttp.smali',
+                'Cinema.smali', 'CinemaIO.smali'}  # sky-enhance cinema
     if not required <= {f.name for f in files}:
         raise ValueError('missing picker or radio classes')
     return files
@@ -167,7 +170,7 @@ def build(root, android, d8, baksmali):
                         + ',\n'.join(lines) + '\n}; }', encoding='utf-8')
         subprocess.run(['javac', '--release', '8', '-encoding', 'UTF-8', '-classpath', android,
                         '-d', work, stub, config, data, *room_stubs(work), HERE / 'ChatCommands.java', HERE / 'NetHealth.java', HERE / 'TeleportPicker.java', HERE / 'RoomHttp.java',
-                        *sorted(HERE.glob('Radio*.java'))], check=True)
+                        *sorted(HERE.glob('Radio*.java')), *sorted(HERE.glob('Cinema*.java'))], check=True)  # sky-enhance cinema
         classes = sorted((work / PACKAGE / 'ui').glob('*.class'))
         subprocess.run([d8, '--min-api', '26', '--lib', android, '--output', work, *classes], check=True)
         decoded = work / 'decoded'

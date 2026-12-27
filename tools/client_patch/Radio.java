@@ -23,7 +23,7 @@ public final class Radio {
     private static String key;
     private static Activity foreground;
     private static Radio active;
-    private static native boolean duck(float amount);
+    static native boolean duck(float amount); // sky-enhance cinema: shared with Cinema
     private static ValueAnimator fade;
     private static float gainReduction;
 
