@@ -36,7 +36,7 @@ on:
       login_text:
         description: "Steam 登录入口/弹窗标题文字 (仅 customize_login 开启时有效)"
         required: false
-        default: "登录 梨のSky"
+        default: "登录 浔のSky"
         type: string
       replace_badge:
         description: "用 assets/logo.png 替换 Steam 与 Local 登录行图标 (需要编译 etc2comp，首次较慢)"
@@ -368,6 +368,7 @@ jobs:
         if: ${{ inputs.customize_login && inputs.replace_badge }}
         run: |
           set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk > /dev/null
           python3 -m pip install --quiet pillow
           cd work
           # 官方模板仅 64×64，放大输出到 512×512 保留图标细节
@@ -382,6 +383,7 @@ jobs:
         if: ${{ inputs.customize_login && inputs.replace_badge }}
         run: |
           set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk > /dev/null
           python3 -m pip install --quiet pillow
           cd work
           # 官方 Local 模板是 256×257；同样输出 512×512 保留 logo 细节
@@ -396,6 +398,7 @@ jobs:
         if: ${{ inputs.replace_ui_logo }}
         run: |
           set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk > /dev/null
           python3 -m pip install --quiet pillow
           cd work
           # UILogo 的半透明边缘按原包预乘；保留 4 倍采样以减小 ETC2 块影响。
@@ -409,20 +412,46 @@ jobs:
       - name: Prepare Android splash PNG replacements
         run: |
           set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk > /dev/null
           python3 -m pip install --quiet pillow
           python3 - <<'PY'
           from pathlib import Path
-          from PIL import Image, ImageOps
+          # 浔のSky 开屏：深蓝底 + 星点 + 标题文字（代码生成，不依赖二进制素材）
+          from PIL import Image, ImageDraw, ImageFont
+          import random, subprocess
+          subprocess.run(['fc-list'], capture_output=True)
+          font_paths = subprocess.run(['fc-list', ':lang=zh', 'file'], capture_output=True, text=True).stdout
+          cjk = next((l.split(':')[0] for l in font_paths.splitlines() if l.strip()), None)
+          def font(size):
+              return ImageFont.truetype(cjk, size) if cjk else ImageFont.load_default()
           out = Path('work/splash')
           out.mkdir(exist_ok=True)
-          for name in ('logo.png', 'logotext.png'):
-              src = Path('assets/drawable-nodpi-v4') / name
-              with Image.open(src) as img:
-                  img.load()
-                  if img.format == 'PNG':
-                      (out / name).write_bytes(src.read_bytes())
-                  else:  # The checked-in logo.png is actually JPEG.
-                      ImageOps.exif_transpose(img).convert('RGBA').save(out / name, format='PNG')
+          W, H = 1920, 1080
+          img = Image.new('RGB', (W, H), (11, 16, 32))
+          d = ImageDraw.Draw(img)
+          for y in range(H):  # vertical gradient to deep teal
+              d.line([(0, y), (W, y)], fill=(11 + y * 10 // H, 16 + y * 40 // H, 32 + y * 50 // H))
+          random.seed(721)
+          for _ in range(260):
+              x, y, r = random.randrange(W), random.randrange(H), random.choice((1, 1, 2, 3))
+              d.ellipse([x - r, y - r, x + r, y + r], fill=(255, 246, 214))
+          d.ellipse([W // 2 - 90, H // 2 - 300, W // 2 + 90, H // 2 - 120], fill=(255, 238, 190))  # moon
+          title = '浔のSky'
+          f = font(170)
+          box = d.textbbox((0, 0), title, font=f)
+          d.text(((W - (box[2] - box[0])) / 2, H // 2 - 40), title, font=f, fill=(255, 250, 235))
+          sub = '先生和行止的 Sky'
+          f2 = font(56)
+          box = d.textbbox((0, 0), sub, font=f2)
+          d.text(((W - (box[2] - box[0])) / 2, H // 2 + 180), sub, font=f2, fill=(190, 210, 240))
+          img.save(out / 'logo.png', format='PNG')
+          # logotext: transparent strip with the same title
+          t = Image.new('RGBA', (1200, 300), (0, 0, 0, 0))
+          dt = ImageDraw.Draw(t)
+          f3 = font(150)
+          box = dt.textbbox((0, 0), title, font=f3)
+          dt.text(((1200 - (box[2] - box[0])) / 2, 60), title, font=f3, fill=(255, 250, 235, 255))
+          t.save(out / 'logotext.png', format='PNG')
           PY
 
       - name: Build arm64 radio mixer bridge (Android 8+, 16 KiB pages)
